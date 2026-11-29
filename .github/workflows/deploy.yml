@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, improvements]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -27,12 +27,28 @@ jobs:
         uses: actions/configure-pages@v6
       # The site is served from /<repository>/, so Angular needs that as its base path.
       - run: npm run build -- --base-href "${{ steps.pages.outputs.base_path }}/"
+      - name: Test in a browser
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/site/tadfa3"
+          cp -r dist/local-drive/browser/. "$RUNNER_TEMP/site/tadfa3/"
+          python3 -m http.server 8080 --directory "$RUNNER_TEMP/site" > /dev/null 2>&1 &
+          sleep 2
+          node e2e/smoke.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist/local-drive/browser
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

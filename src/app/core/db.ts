@@ -1,4 +1,4 @@
-import { subtreeIds, uniqueName } from './file-utils';
+import { safeName, subtreeIds, topLevel, uniqueName } from './file-utils';
 import type { Entry } from './models';
 
 // Plain IndexedDB, no Angular. Metadata and file contents live in separate stores so
@@ -22,13 +22,22 @@ export class DriveDb {
 
   private open(): Promise<IDBDatabase> {
     return (this.connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const fail = (error: unknown) => {
+        this.connection = undefined; // allows a later retry
+        reject(error);
+      };
       const req = indexedDB.open(this.dbName, 1);
       req.onupgradeneeded = () => {
         req.result.createObjectStore(ENTRIES, { keyPath: 'id' });
         req.result.createObjectStore(BLOBS);
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { db.close(); this.connection = undefined; };
+        db.onclose = () => { this.connection = undefined; };
+        resolve(db);
+      };
+      req.onerror = () => fail(req.error);
     }));
   }
 
@@ -66,17 +75,23 @@ export class DriveDb {
     return blob;
   }
 
-  createFolder(name: string, parentId: string | null): Promise<void> {
-    return this.write((entries, _blobs, all) => {
+  /** Resolves to the new folder's ID. */
+  async createFolder(name: string, parentId: string | null): Promise<string> {
+    let id = '';
+    await this.write((entries, _blobs, all) => {
       assertFolder(all, parentId);
-      entries.add(newEntry('folder', freeName(all, name, parentId, false), parentId, 0, ''));
+      const entry = newEntry('folder', freeName(all, name, parentId, false), parentId, 0, '');
+      id = entry.id;
+      entries.add(entry);
     });
+    return id;
   }
 
   addFile(file: File, parentId: string | null): Promise<void> {
     return this.write((entries, blobs, all) => {
       assertFolder(all, parentId);
-      const entry = newEntry('file', freeName(all, file.name, parentId, true), parentId, file.size, file.type);
+      const name = freeName(all, safeName(file.name), parentId, true);
+      const entry = newEntry('file', name, parentId, file.size, file.type);
       entries.add(entry);
       blobs.add(file, entry.id);
     });
@@ -85,6 +100,7 @@ export class DriveDb {
   rename(id: string, name: string): Promise<void> {
     return this.write((entries, _blobs, all) => {
       const entry = find(all, id);
+      if (name.trim() === entry.name) return;
       const others = all.filter((e) => e.id !== id);
       entries.put({
         ...entry,
@@ -94,23 +110,35 @@ export class DriveDb {
     });
   }
 
-  move(id: string, parentId: string | null): Promise<void> {
+  setStarred(ids: string[], starred: boolean): Promise<void> {
     return this.write((entries, _blobs, all) => {
-      const entry = find(all, id);
-      assertFolder(all, parentId);
-      if (entry.parentId === parentId) return;
-      if (parentId && subtreeIds(all, id).has(parentId)) {
-        throw new Error('A folder cannot be moved into itself.');
-      }
-      entries.put({ ...entry, parentId, name: freeName(all, entry.name, parentId, entry.kind === 'file') });
+      for (const id of ids) entries.put({ ...find(all, id), starred });
     });
   }
 
-  remove(id: string): Promise<void> {
+  /** Moves every item, or none of them if any move is invalid. */
+  move(ids: string[], parentId: string | null): Promise<void> {
+    return this.write((entries, _blobs, all) => {
+      assertFolder(all, parentId);
+      for (const item of topLevel(all, ids.map((id) => find(all, id)))) {
+        if (item.parentId === parentId) continue;
+        if (parentId && subtreeIds(all, item.id).has(parentId)) {
+          throw new Error('A folder cannot be moved into itself.');
+        }
+        const moved = { ...item, parentId, name: freeName(all, item.name, parentId, item.kind === 'file') };
+        entries.put(moved);
+        all[all.findIndex((e) => e.id === item.id)] = moved; // later names must see this one
+      }
+    });
+  }
+
+  remove(ids: string[]): Promise<void> {
     return this.write((entries, blobs, all) => {
-      for (const target of subtreeIds(all, id)) {
-        entries.delete(target);
-        blobs.delete(target);
+      for (const id of ids) {
+        for (const target of subtreeIds(all, id)) {
+          entries.delete(target);
+          blobs.delete(target);
+        }
       }
     });
   }
@@ -137,5 +165,7 @@ function assertFolder(all: Entry[], id: string | null): void {
 function freeName(all: Entry[], raw: string, parentId: string | null, isFile: boolean): string {
   const name = raw.trim();
   if (!name) throw new Error('Name cannot be empty.');
+  // Names that were stored by the first version are left alone when they are only being moved.
+  if (name === '.' || name === '..') throw new Error('That name is reserved.');
   return uniqueName(name, all.filter((e) => e.parentId === parentId).map((e) => e.name), isFile);
 }

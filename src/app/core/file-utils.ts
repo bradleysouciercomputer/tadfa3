@@ -23,6 +23,21 @@ export function uniqueName(name: string, taken: string[], isFile: boolean): stri
   return candidate;
 }
 
+/** Removes characters that would be read as a path. Used for names that come from the device. */
+export function safeName(name: string): string {
+  const cleaned = name.replace(/[\\/]/g, '_').trim();
+  return !cleaned || cleaned === '.' || cleaned === '..' ? '_' : cleaned;
+}
+
+/** Drops entries that are already inside another listed folder. */
+export function topLevel(all: Entry[], chosen: Entry[]): Entry[] {
+  const nested = new Set<string>();
+  for (const item of chosen) {
+    for (const id of subtreeIds(all, item.id)) if (id !== item.id) nested.add(id);
+  }
+  return chosen.filter((e) => !nested.has(e.id));
+}
+
 /** IDs of `rootId` and everything nested below it. */
 export function subtreeIds(entries: Entry[], rootId: string): Set<string> {
   const ids = new Set([rootId]);
@@ -52,6 +67,8 @@ export function pathTo(entries: Entry[], id: string | null): Entry[] {
 export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none';
 
 export function previewKind(type: string, name: string): PreviewKind {
+  // Many systems label TypeScript sources as MPEG transport streams (video/mp2t).
+  if (/\.(ts|mts|cts|tsx)$/i.test(name)) return 'text';
   if (type.startsWith('image/')) return 'image';
   if (type.startsWith('video/')) return 'video';
   if (type.startsWith('audio/')) return 'audio';

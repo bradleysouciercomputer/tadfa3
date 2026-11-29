@@ -15,13 +15,13 @@ const TEXT_LIMIT = 200_000;
   template: `
     <h2 mat-dialog-title>{{ data.entry.name }}</h2>
     <mat-dialog-content>
-      @switch (kind) {
-        @case ('image') { <img [src]="url" [alt]="data.entry.name"> }
-        @case ('video') { <video [src]="url" controls></video> }
-        @case ('audio') { <audio [src]="url" controls></audio> }
+      @switch (failed() ? 'none' : kind) {
+        @case ('image') { <img [src]="url" [alt]="data.entry.name" (error)="failed.set(true)"> }
+        @case ('video') { <video [src]="url" controls (error)="failed.set(true)"></video> }
+        @case ('audio') { <audio [src]="url" controls (error)="failed.set(true)"></audio> }
         @case ('pdf') { <iframe [src]="pdfUrl" title="PDF preview"></iframe> }
         @case ('text') { <pre>{{ text() }}</pre> }
-        @default { <p>No preview for this file type. Download it to open it.</p> }
+        @default { <p>This file cannot be previewed. Download it to open it.</p> }
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
@@ -30,6 +30,7 @@ const TEXT_LIMIT = 200_000;
     </mat-dialog-actions>
   `,
   styles: `
+    h2 { overflow-wrap: anywhere; }
     img, video { display: block; max-width: 100%; max-height: 60vh; margin: auto; }
     audio { width: 100%; }
     iframe { width: 100%; height: 60vh; border: 0; }
@@ -40,6 +41,7 @@ export class PreviewDialog {
   readonly data = inject<PreviewDialogData>(MAT_DIALOG_DATA);
   readonly kind = previewKind(this.data.entry.type, this.data.entry.name);
   readonly text = signal('Loading…');
+  readonly failed = signal(false);
   readonly url: string;
   readonly pdfUrl: SafeResourceUrl | null = null;
 

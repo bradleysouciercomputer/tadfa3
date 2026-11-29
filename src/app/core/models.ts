@@ -6,4 +6,10 @@ export interface Entry {
   size: number;
   type: string;
   modified: number;
+  starred?: boolean;
+}
+
+export interface UploadItem {
+  dirs: string[]; // folders to create, relative to where the upload started
+  file?: File; // omitted for an empty folder
 }

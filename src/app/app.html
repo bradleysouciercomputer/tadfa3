@@ -4,7 +4,7 @@
   </button>
   <span class="title">Local Drive</span>
   <span class="spacer"></span>
-  <button matIconButton (click)="dark.set(!dark())"
+  <button matIconButton (click)="toggleTheme()"
           [attr.aria-label]="dark() ? 'Use light theme' : 'Use dark theme'">
     <mat-icon>{{ dark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
   </button>
@@ -13,14 +13,29 @@
 <mat-sidenav-container class="container">
   <mat-sidenav #drawer class="sidebar" [mode]="isMobile() ? 'over' : 'side'" [opened]="!isMobile()">
     <div class="actions">
-      <button matButton="filled" [disabled]="!ready() || busy()" (click)="picker.click()">
+      <button matButton="filled" [disabled]="!ready() || busy()" (click)="picker.click(); isMobile() && drawer.close()">
         <mat-icon>upload</mat-icon> Upload files
       </button>
-      <button matButton="outlined" [disabled]="!ready()" (click)="newFolder()">
+      <button matButton="outlined" [disabled]="!ready() || busy()" (click)="folderPicker.click(); isMobile() && drawer.close()">
+        <mat-icon>drive_folder_upload</mat-icon> Upload folder
+      </button>
+      <input #folderPicker type="file" webkitdirectory hidden data-testid="folder-input" (change)="onPicked(folderPicker)">
+      <button matButton="outlined" [disabled]="!ready()" (click)="isMobile() && drawer.close(); newFolder()">
         <mat-icon>create_new_folder</mat-icon> New folder
       </button>
-      <input #picker type="file" multiple hidden (change)="onPicked(picker)">
+      <input #picker type="file" multiple hidden data-testid="file-input" (change)="onPicked(picker)">
     </div>
+
+    <mat-nav-list>
+      <a mat-list-item href="#/" [activated]="!starredView()"
+         (click)="$event.preventDefault(); goTo(null); isMobile() && drawer.close()">
+        <mat-icon matListItemIcon>folder</mat-icon><span matListItemTitle>My files</span>
+      </a>
+      <a mat-list-item href="#/starred" [activated]="starredView()"
+         (click)="$event.preventDefault(); navigate('#/starred'); isMobile() && drawer.close()">
+        <mat-icon matListItemIcon>star</mat-icon><span matListItemTitle>Starred</span>
+      </a>
+    </mat-nav-list>
 
     <div class="usage">
       <strong>Storage</strong>
@@ -47,8 +62,16 @@
         <mat-form-field class="search" subscriptSizing="dynamic">
           <mat-label>Search all files</mat-label>
           <mat-icon matPrefix>search</mat-icon>
-          <input matInput #search [value]="query()" (input)="query.set(search.value)">
+          <input matInput id="search" #searchBox autocomplete="off" [value]="query()" (input)="search(searchBox.value)">
+          @if (query()) {
+            <button matIconButton matSuffix type="button" aria-label="Clear search" (click)="search('')">
+              <mat-icon>close</mat-icon>
+            </button>
+          }
         </mat-form-field>
+        <button matIconButton [matMenuTriggerFor]="sortMenu" aria-label="Sort" matTooltip="Sort">
+          <mat-icon>sort</mat-icon>
+        </button>
         <mat-button-toggle-group [value]="view()" (change)="view.set($event.value)"
                                  hideSingleSelectionIndicator aria-label="View">
           <mat-button-toggle value="list" aria-label="List view"><mat-icon>view_list</mat-icon></mat-button-toggle>
@@ -56,28 +79,61 @@
         </mat-button-toggle-group>
       </div>
 
-      <nav class="breadcrumbs" aria-label="Folder path">
-        @if (query().trim()) {
-          <span>Search results ({{ items().length }})</span>
-        } @else {
-          <button matButton (click)="goTo(null)">My files</button>
-          @for (folder of path(); track folder.id) {
-            <mat-icon>chevron_right</mat-icon>
-            <button matButton (click)="goTo(folder.id)">{{ folder.name }}</button>
+      @if (selected().length) {
+        <div class="breadcrumbs selection" role="toolbar" aria-label="Selected items">
+          <button matIconButton aria-label="Clear selection" (click)="clearSelection()"><mat-icon>close</mat-icon></button>
+          <strong>{{ selected().length }} selected</strong>
+          <button matIconButton aria-label="Select all" matTooltip="Select all" (click)="toggleAll()"><mat-icon>select_all</mat-icon></button>
+          <button matIconButton aria-label="Download selected" matTooltip="Download" (click)="download(selected())"><mat-icon>download</mat-icon></button>
+          <button matIconButton aria-label="Star or unstar selected" matTooltip="Star or unstar" (click)="star(selected())"><mat-icon>star</mat-icon></button>
+          <button matIconButton aria-label="Move selected" matTooltip="Move" (click)="move(selected())"><mat-icon>drive_file_move</mat-icon></button>
+          <button matIconButton aria-label="Delete selected" matTooltip="Delete" (click)="remove(selected())"><mat-icon>delete</mat-icon></button>
+        </div>
+      } @else {
+        <nav class="breadcrumbs" aria-label="Folder path">
+          @if (query().trim()) {
+            <span>Search results ({{ items().length }})</span>
+          } @else if (starredView()) {
+            <span>Starred</span>
+          } @else {
+            <button matButton (click)="goTo(null)">My files</button>
+            @for (folder of path(); track folder.id) {
+              <mat-icon>chevron_right</mat-icon>
+              <button matButton (click)="goTo(folder.id)">{{ folder.name }}</button>
+            }
           }
-        }
-      </nav>
+        </nav>
+      }
 
-      @if (ready() && !items().length) {
+      @if (loadFailed()) {
+        <div class="empty" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <p>Browser storage could not be opened. It may be blocked for this site.</p>
+          <button matButton="filled" (click)="load()">Try again</button>
+        </div>
+      } @else if (!ready()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading files" />
+      } @else if (!items().length) {
         <div class="empty">
-          <mat-icon>{{ query().trim() ? 'search_off' : 'cloud_off' }}</mat-icon>
-          <p>{{ query().trim() ? 'No matching files.' : 'This folder is empty. Drop files here or use Upload files.' }}</p>
+          <mat-icon>{{ query().trim() ? 'search_off' : starredView() ? 'star_border' : 'folder_open' }}</mat-icon>
+          <p>{{ query().trim() ? 'No matching files.'
+              : starredView() ? 'Nothing is starred yet. Use an item\'s menu to star it.'
+              : 'This folder is empty. Drop files or folders here, or use the upload buttons.' }}</p>
         </div>
       } @else if (view() === 'list') {
         <div class="table-wrap">
-          <table mat-table [dataSource]="items()" matSort matSortDisableClear
+          <table mat-table [dataSource]="items()" [trackBy]="trackById" matSort matSortDisableClear
                  [matSortActive]="sort().active" [matSortDirection]="sort().direction"
                  (matSortChange)="sort.set($event)">
+            <ng-container matColumnDef="select">
+              <th mat-header-cell *matHeaderCellDef>
+                <mat-checkbox aria-label="Select all items" [checked]="allSelected()"
+                              [indeterminate]="!!selected().length && !allSelected()" (change)="toggleAll()" />
+              </th>
+              <td mat-cell *matCellDef="let item">
+                <mat-checkbox [aria-label]="'Select ' + item.name" [checked]="isSelected(item)" (change)="toggle(item)" />
+              </td>
+            </ng-container>
             <ng-container matColumnDef="name">
               <th mat-header-cell *matHeaderCellDef mat-sort-header>Name</th>
               <td mat-cell *matCellDef="let item">
@@ -85,6 +141,7 @@
                   <mat-icon>{{ iconFor(item) }}</mat-icon>
                   <span>
                     {{ item.name }}
+                    @if (item.starred) { <mat-icon inline class="star" aria-label="Starred">star</mat-icon> }
                     @if (query().trim()) { <small>{{ location(item) }}</small> }
                   </span>
                 </button>
@@ -114,11 +171,16 @@
       } @else {
         <div class="grid">
           @for (item of items(); track item.id) {
-            <mat-card appearance="outlined">
+            <mat-card appearance="outlined" [class.chosen]="isSelected(item)">
+              <mat-checkbox class="tile-check" [aria-label]="'Select ' + item.name"
+                            [checked]="isSelected(item)" (change)="toggle(item)" />
               <button type="button" class="tile" (click)="open(item)" [matTooltip]="item.name">
-                <mat-icon>{{ iconFor(item) }}</mat-icon>
+                <app-thumbnail [entry]="item" />
                 <span class="tile-name">{{ item.name }}</span>
-                <small>{{ item.kind === 'folder' ? 'Folder' : formatSize(item.size) }}</small>
+                <small>
+                  @if (item.starred) { <mat-icon inline class="star" aria-label="Starred">star</mat-icon> }
+                  {{ item.kind === 'folder' ? 'Folder' : formatSize(item.size) }}
+                </small>
               </button>
               <button matIconButton class="tile-menu" [matMenuTriggerFor]="menu"
                       [matMenuTriggerData]="{ item: item }" [attr.aria-label]="'Actions for ' + item.name">
@@ -134,18 +196,33 @@
 
 <mat-menu #menu="matMenu">
   <ng-template matMenuContent let-item="item">
-    @if (item.kind === 'file') {
-      <button mat-menu-item (click)="download(item)"><mat-icon>download</mat-icon>Download</button>
+    <button mat-menu-item (click)="download([item])">
+      <mat-icon>download</mat-icon>{{ item.kind === 'folder' ? 'Download as ZIP' : 'Download' }}
+    </button>
+    <button mat-menu-item (click)="star([item])">
+      <mat-icon>{{ item.starred ? 'star_border' : 'star' }}</mat-icon>{{ item.starred ? 'Remove star' : 'Add star' }}
+    </button>
+    @if (query().trim() || starredView()) {
+      <button mat-menu-item (click)="goTo(item.parentId); query.set('')"><mat-icon>folder_open</mat-icon>Show in folder</button>
     }
     <button mat-menu-item (click)="rename(item)"><mat-icon>edit</mat-icon>Rename</button>
-    <button mat-menu-item (click)="move(item)"><mat-icon>drive_file_move</mat-icon>Move</button>
-    <button mat-menu-item (click)="remove(item)"><mat-icon>delete</mat-icon>Delete</button>
+    <button mat-menu-item (click)="move([item])"><mat-icon>drive_file_move</mat-icon>Move</button>
+    <button mat-menu-item (click)="remove([item])"><mat-icon>delete</mat-icon>Delete</button>
   </ng-template>
+</mat-menu>
+
+<mat-menu #sortMenu="matMenu">
+  @for (option of sortOptions; track option.id) {
+    <button mat-menu-item (click)="sortBy(option.id)">
+      <mat-icon>{{ sort().active !== option.id ? '' : sort().direction === 'asc' ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+      {{ option.label }}
+    </button>
+  }
 </mat-menu>
 
 @if (dragging()) {
   <div class="drop-overlay">
     <mat-icon>file_upload</mat-icon>
-    <span>Drop files to add them to this folder</span>
+    <span>Drop files or folders to add them</span>
   </div>
 }

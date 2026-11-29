@@ -16,11 +16,15 @@ server (opening index.html directly from disk will not work).
 
 ## Features
 
-- Upload with a file picker or drag and drop
-- Folders and breadcrumbs; rename, move, delete, download
-- Search across all folders; sortable list view and grid view
+- Upload files or whole folders, with the pickers or drag and drop
+- Folders and breadcrumbs; the browser's Back and Forward buttons work
+- Select several items to download, star, move or delete them together
+- Download folders or selections as a ZIP (uncompressed, under 4 GB)
+- Starred items, search across all folders, sorting, list and grid views, image thumbnails
 - Previews for images, video, audio, PDF and text (support depends on the browser)
-- Storage usage meter, persistent-storage request, light and dark themes
+- Storage usage meter, persistent-storage request
+- Light and dark themes, following the device setting until you choose
+- Keyboard: `/` searches, `Esc` clears the selection, `Delete` deletes it
 
 ## Where your files live
 
@@ -33,7 +37,7 @@ server (opening index.html directly from disk will not work).
 
 ## Not included
 
-Folder upload, multi-select, and bulk export. Keep originals of anything important.
+Sync between devices, sharing and encryption. Keep originals of anything important.
 
 ## Layout
 
