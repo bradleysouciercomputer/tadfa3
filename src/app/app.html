@@ -1,0 +1,151 @@
+<mat-toolbar class="toolbar">
+  <button matIconButton aria-label="Toggle sidebar" (click)="drawer.toggle()">
+    <mat-icon>menu</mat-icon>
+  </button>
+  <span class="title">Local Drive</span>
+  <span class="spacer"></span>
+  <button matIconButton (click)="dark.set(!dark())"
+          [attr.aria-label]="dark() ? 'Use light theme' : 'Use dark theme'">
+    <mat-icon>{{ dark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+  </button>
+</mat-toolbar>
+
+<mat-sidenav-container class="container">
+  <mat-sidenav #drawer class="sidebar" [mode]="isMobile() ? 'over' : 'side'" [opened]="!isMobile()">
+    <div class="actions">
+      <button matButton="filled" [disabled]="!ready() || busy()" (click)="picker.click()">
+        <mat-icon>upload</mat-icon> Upload files
+      </button>
+      <button matButton="outlined" [disabled]="!ready()" (click)="newFolder()">
+        <mat-icon>create_new_folder</mat-icon> New folder
+      </button>
+      <input #picker type="file" multiple hidden (change)="onPicked(picker)">
+    </div>
+
+    <div class="usage">
+      <strong>Storage</strong>
+      <span>{{ store.fileCount() }} files · {{ formatSize(store.totalSize()) }}</span>
+      @if (store.quota()) {
+        <mat-progress-bar mode="determinate" [value]="usedPercent()" aria-label="Browser storage used" />
+        <span>{{ formatSize(store.used()) }} of about {{ formatSize(store.quota()) }} used</span>
+      }
+      @if (store.persisted()) {
+        <span><mat-icon inline>verified_user</mat-icon> Persistent storage on</span>
+      } @else {
+        <button matButton (click)="protect()">Protect my data</button>
+      }
+    </div>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <main>
+      @if (busy()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Saving files" />
+      }
+
+      <div class="controls">
+        <mat-form-field class="search" subscriptSizing="dynamic">
+          <mat-label>Search all files</mat-label>
+          <mat-icon matPrefix>search</mat-icon>
+          <input matInput #search [value]="query()" (input)="query.set(search.value)">
+        </mat-form-field>
+        <mat-button-toggle-group [value]="view()" (change)="view.set($event.value)"
+                                 hideSingleSelectionIndicator aria-label="View">
+          <mat-button-toggle value="list" aria-label="List view"><mat-icon>view_list</mat-icon></mat-button-toggle>
+          <mat-button-toggle value="grid" aria-label="Grid view"><mat-icon>grid_view</mat-icon></mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+
+      <nav class="breadcrumbs" aria-label="Folder path">
+        @if (query().trim()) {
+          <span>Search results ({{ items().length }})</span>
+        } @else {
+          <button matButton (click)="goTo(null)">My files</button>
+          @for (folder of path(); track folder.id) {
+            <mat-icon>chevron_right</mat-icon>
+            <button matButton (click)="goTo(folder.id)">{{ folder.name }}</button>
+          }
+        }
+      </nav>
+
+      @if (ready() && !items().length) {
+        <div class="empty">
+          <mat-icon>{{ query().trim() ? 'search_off' : 'cloud_off' }}</mat-icon>
+          <p>{{ query().trim() ? 'No matching files.' : 'This folder is empty. Drop files here or use Upload files.' }}</p>
+        </div>
+      } @else if (view() === 'list') {
+        <div class="table-wrap">
+          <table mat-table [dataSource]="items()" matSort matSortDisableClear
+                 [matSortActive]="sort().active" [matSortDirection]="sort().direction"
+                 (matSortChange)="sort.set($event)">
+            <ng-container matColumnDef="name">
+              <th mat-header-cell *matHeaderCellDef mat-sort-header>Name</th>
+              <td mat-cell *matCellDef="let item">
+                <button type="button" class="name" (click)="open(item)">
+                  <mat-icon>{{ iconFor(item) }}</mat-icon>
+                  <span>
+                    {{ item.name }}
+                    @if (query().trim()) { <small>{{ location(item) }}</small> }
+                  </span>
+                </button>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="modified">
+              <th mat-header-cell *matHeaderCellDef mat-sort-header class="optional">Modified</th>
+              <td mat-cell *matCellDef="let item" class="optional">{{ item.modified | date: 'medium' }}</td>
+            </ng-container>
+            <ng-container matColumnDef="size">
+              <th mat-header-cell *matHeaderCellDef mat-sort-header>Size</th>
+              <td mat-cell *matCellDef="let item">{{ item.kind === 'folder' ? '—' : formatSize(item.size) }}</td>
+            </ng-container>
+            <ng-container matColumnDef="actions">
+              <th mat-header-cell *matHeaderCellDef aria-label="Actions"></th>
+              <td mat-cell *matCellDef="let item">
+                <button matIconButton [matMenuTriggerFor]="menu" [matMenuTriggerData]="{ item: item }"
+                        [attr.aria-label]="'Actions for ' + item.name">
+                  <mat-icon>more_vert</mat-icon>
+                </button>
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="columns"></tr>
+            <tr mat-row *matRowDef="let row; columns: columns"></tr>
+          </table>
+        </div>
+      } @else {
+        <div class="grid">
+          @for (item of items(); track item.id) {
+            <mat-card appearance="outlined">
+              <button type="button" class="tile" (click)="open(item)" [matTooltip]="item.name">
+                <mat-icon>{{ iconFor(item) }}</mat-icon>
+                <span class="tile-name">{{ item.name }}</span>
+                <small>{{ item.kind === 'folder' ? 'Folder' : formatSize(item.size) }}</small>
+              </button>
+              <button matIconButton class="tile-menu" [matMenuTriggerFor]="menu"
+                      [matMenuTriggerData]="{ item: item }" [attr.aria-label]="'Actions for ' + item.name">
+                <mat-icon>more_vert</mat-icon>
+              </button>
+            </mat-card>
+          }
+        </div>
+      }
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>
+
+<mat-menu #menu="matMenu">
+  <ng-template matMenuContent let-item="item">
+    @if (item.kind === 'file') {
+      <button mat-menu-item (click)="download(item)"><mat-icon>download</mat-icon>Download</button>
+    }
+    <button mat-menu-item (click)="rename(item)"><mat-icon>edit</mat-icon>Rename</button>
+    <button mat-menu-item (click)="move(item)"><mat-icon>drive_file_move</mat-icon>Move</button>
+    <button mat-menu-item (click)="remove(item)"><mat-icon>delete</mat-icon>Delete</button>
+  </ng-template>
+</mat-menu>
+
+@if (dragging()) {
+  <div class="drop-overlay">
+    <mat-icon>file_upload</mat-icon>
+    <span>Drop files to add them to this folder</span>
+  </div>
+}
