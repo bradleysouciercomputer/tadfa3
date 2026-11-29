@@ -190,7 +190,8 @@ export class App {
   onKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || this.dialog.openDialogs.length ||
-        target.closest('input, textarea, [role="menu"]')) return;
+        // A focused checkbox is an input too, but shortcuts must still work there.
+        target.closest('input:not([type="checkbox"]), textarea, [role="menu"]')) return;
     if (event.key === '/' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       document.querySelector<HTMLInputElement>('#search')?.focus();
