@@ -158,6 +158,8 @@ await step('uploads a folder, keeping its structure', async () => {
   const root = join(mkdtempSync(join(tmpdir(), 'up-')), 'Trip');
   mkdirSync(join(root, 'day1'), { recursive: true });
   writeFileSync(join(root, 'day1', 'plan.md'), '# plan');
+  await page.goto(URL_); // start at the top level
+  await item('My files').or(item('Photos')).first().waitFor();
   await page.getByTestId('folder-input').setInputFiles(root);
   await item('Trip').click();
   await item('day1').click();
@@ -183,6 +185,15 @@ await step('fits a phone screen with the sidebar closed', async () => {
     .filter((el) => el.scrollWidth > el.clientWidth + 1)
     .map((el) => `${el.className || el.tagName} ${el.scrollWidth}>${el.clientWidth}`));
   check(!overflow.length, `horizontal overflow: ${overflow}`);
+  const long = `${'a-very-long-file-name-without-spaces-'.repeat(4)}.txt`;
+  await page.getByTestId('file-input').setInputFiles({ name: long, mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await page.getByRole('checkbox', { name: `Select ${long}` }).check();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'screenshots/phone-selection.png' });
+  const offscreen = await page.evaluate(() => [...document.querySelectorAll('.controls button, .selection button, td.mat-column-actions button')]
+    .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+    .map((el) => el.getAttribute('aria-label') ?? el.textContent.trim()));
+  check(!offscreen.length, `buttons off screen: ${offscreen}`);
   const search = await page.locator('mat-form-field.search').boundingBox();
   check(search.width >= 150, `search box only ${search.width}px wide`);
 });
