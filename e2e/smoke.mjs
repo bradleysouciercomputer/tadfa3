@@ -105,8 +105,8 @@ await step('renames', async () => {
 await step('stars an item and lists it under Starred', async () => {
   await menu('renamed.txt', /Add star/);
   await page.getByRole('link', { name: /Starred/ }).click();
+  await gone(item('dot.png')); // unstarred items are not listed
   await item('renamed.txt').waitFor();
-  check(await item('dot.png').count() === 0, 'unstarred item listed');
   await page.getByRole('link', { name: /My files/ }).click();
   await item('dot.png').waitFor();
 });
